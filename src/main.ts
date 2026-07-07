@@ -8,7 +8,6 @@ import {
 	Setting,
 } from 'obsidian';
 
-// 1. Update the settings structure to include markerSize
 interface FavoritesSettings {
 	favoritePaths: string[];
 	markerIcon: string;
@@ -21,7 +20,6 @@ const DEFAULT_SETTINGS: FavoritesSettings = {
 	markerSize: '0.85em', // Default size
 };
 
-// 2. The Main Plugin Class
 export default class FavoritesPlugin extends Plugin {
 	settings: FavoritesSettings;
 
@@ -50,9 +48,11 @@ export default class FavoritesPlugin extends Plugin {
 							.setIcon(isFav ? 'star-minus' : 'star')
 							.onClick(async () => {
 								if (isFav) {
-									this.settings.favoritePaths.remove(
-										file.path,
-									);
+									// Bulletproof JS method to remove the item safely
+									this.settings.favoritePaths =
+										this.settings.favoritePaths.filter(
+											(p) => p !== file.path,
+										);
 								} else {
 									this.settings.favoritePaths.push(file.path);
 								}
@@ -82,6 +82,10 @@ export default class FavoritesPlugin extends Plugin {
 			DEFAULT_SETTINGS,
 			await this.loadData(),
 		);
+		// Fallback in case the settings data ever gets corrupted
+		if (!this.settings.favoritePaths) {
+			this.settings.favoritePaths = [];
+		}
 	}
 
 	async saveSettings() {
@@ -102,20 +106,16 @@ export default class FavoritesPlugin extends Plugin {
 		const cssRules = this.settings.favoritePaths
 			.map((path) => {
 				const escapedPath = path.replace(/"/g, '\\"');
-
 				return `
                 div[data-path="${escapedPath}"] .nav-file-title-content::after {
                     content: "${this.settings.markerIcon}"; 
                     color: var(--interactive-accent); 
                     font-size: ${this.settings.markerSize};
                     margin-left: 6px;
-                    
-                    /* Vertical Centering Fix */
                     display: inline-block;
                     vertical-align: middle;
-                    transform: translateY(-1px); /* Nudges the icon up slightly */
-                }
-            `;
+                    transform: translateY(-1px);
+                }`;
 			})
 			.join('\n');
 
@@ -123,7 +123,6 @@ export default class FavoritesPlugin extends Plugin {
 	}
 }
 
-// 3. The Settings Tab Class
 class FavoritesSettingTab extends PluginSettingTab {
 	plugin: FavoritesPlugin;
 
