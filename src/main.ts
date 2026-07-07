@@ -1,12 +1,22 @@
-import { App, Plugin, TAbstractFile, TFile, Menu } from 'obsidian';
+import {
+	App,
+	Plugin,
+	TAbstractFile,
+	TFile,
+	Menu,
+	PluginSettingTab,
+	Setting,
+} from 'obsidian';
 
-// 1. Define the structure for our saved data
+// 1. Update the settings structure to include the icon choice
 interface FavoritesSettings {
 	favoritePaths: string[];
+	markerIcon: string;
 }
 
 const DEFAULT_SETTINGS: FavoritesSettings = {
 	favoritePaths: [],
+	markerIcon: '\\25CF', // Default Unicode for a solid dot (●)
 };
 
 // 2. The Main Plugin Class
@@ -16,7 +26,10 @@ export default class FavoritesPlugin extends Plugin {
 	async onload() {
 		await this.loadSettings();
 
-		// Hook into the "file-menu" (right-click) only for files
+		// Register the settings tab so it shows up in Obsidian's settings menu
+		this.addSettingTab(new FavoritesSettingTab(this.app, this));
+
+		// Hook into the right-click menu for files
 		this.registerEvent(
 			this.app.workspace.on(
 				'file-menu',
@@ -32,7 +45,7 @@ export default class FavoritesPlugin extends Plugin {
 								? 'Remove from Favorites'
 								: 'Add to Favorites',
 						)
-							.setIcon('star')
+							.setIcon(isFav ? 'star-minus' : 'star')
 							.onClick(async () => {
 								if (isFav) {
 									this.settings.favoritePaths.remove(
@@ -42,24 +55,23 @@ export default class FavoritesPlugin extends Plugin {
 									this.settings.favoritePaths.push(file.path);
 								}
 								await this.saveSettings();
-								this.refreshExplorerView();
+								this.updateVisualMarkers(); // Update the UI immediately
 							});
 					});
 				},
 			),
 		);
 
-		// Initial render when Obsidian first loads the layout
+		// Apply markers when Obsidian finishes loading
 		this.app.workspace.onLayoutReady(() => {
-			this.refreshExplorerView();
+			this.updateVisualMarkers();
 		});
+	}
 
-		// Re-render when the layout changes (keeps the partition from vanishing)
-		this.registerEvent(
-			this.app.workspace.on('layout-change', () => {
-				this.refreshExplorerView();
-			}),
-		);
+	onunload() {
+		// Clean up the injected CSS if the plugin is disabled
+		const styleEl = document.getElementById('favorites-plugin-styles');
+		if (styleEl) styleEl.remove();
 	}
 
 	async loadSettings() {
@@ -74,69 +86,70 @@ export default class FavoritesPlugin extends Plugin {
 		await this.saveData(this.settings);
 	}
 
-	// Handles injecting and updating the DOM in the File Explorer
-	refreshExplorerView() {
-		const fileExplorers =
-			this.app.workspace.getLeavesOfType('file-explorer');
-		if (fileExplorers.length === 0) return;
+	// Safely injects the CSS to add the chosen Unicode icon
+	updateVisualMarkers() {
+		let styleEl = document.getElementById('favorites-plugin-styles');
 
-		const fileExplorer = fileExplorers[0];
-		const containerEl = fileExplorer.view.containerEl;
-
-		// Find the native container where files are listed
-		const navContainer = containerEl.querySelector('.nav-files-container');
-		if (!navContainer) return;
-
-		// Find or create our custom "Favorites" partition
-		let favContainer = containerEl.querySelector(
-			'.favorites-partition',
-		) as HTMLElement;
-		if (!favContainer) {
-			favContainer = containerEl.createDiv({
-				cls: 'favorites-partition',
-			});
-
-			// Create a title that looks native
-			favContainer.createEl('div', {
-				text: 'Favorites',
-				cls: 'nav-folder-title',
-				attr: {
-					style: 'font-weight: 600; padding: 4px 8px; font-size: 0.85em; color: var(--text-muted); text-transform: uppercase;',
-				},
-			});
-
-			// Prepend it to the top of the file explorer
-			navContainer.prepend(favContainer);
+		if (!styleEl) {
+			styleEl = document.createElement('style');
+			styleEl.id = 'favorites-plugin-styles';
+			document.head.appendChild(styleEl);
 		}
 
-		// Find or create the list inside our partition
-		let listEl = favContainer.querySelector(
-			'.favorites-list',
-		) as HTMLElement;
-		if (!listEl) {
-			listEl = favContainer.createDiv({ cls: 'favorites-list' });
-		}
+		// Generate CSS rules for every favorited path
+		const cssRules = this.settings.favoritePaths
+			.map((path) => {
+				const escapedPath = path.replace(/"/g, '\\"');
 
-		// Clear existing items to prevent duplicating the list on refresh
-		listEl.empty();
+				return `
+                div[data-path="${escapedPath}"] .nav-file-title-content::after {
+                    content: "${this.settings.markerIcon}"; 
+                    color: var(--interactive-accent); 
+                    font-size: 0.85em;
+                    margin-left: 6px;
+                    vertical-align: middle;
+                }
+            `;
+			})
+			.join('\n');
 
-		// Render the favorited files
-		for (const path of this.settings.favoritePaths) {
-			const file = this.app.vault.getAbstractFileByPath(path);
-			if (file instanceof TFile) {
-				// Mimic the native file styling
-				const item = listEl.createDiv({ cls: 'nav-file tree-item' });
-				const titleEl = item.createDiv({ cls: 'nav-file-title' });
-				titleEl.createSpan({
-					text: file.basename,
-					cls: 'nav-file-title-content',
-				});
+		styleEl.textContent = cssRules;
+	}
+}
 
-				// Open the file when clicked
-				titleEl.onClickEvent(() => {
-					this.app.workspace.getLeaf(false).openFile(file);
-				});
-			}
-		}
+// 3. The Settings Tab Class
+class FavoritesSettingTab extends PluginSettingTab {
+	plugin: FavoritesPlugin;
+
+	constructor(app: App, plugin: FavoritesPlugin) {
+		super(app, plugin);
+		this.plugin = plugin;
+	}
+
+	display(): void {
+		const { containerEl } = this;
+		containerEl.empty();
+
+		containerEl.createEl('h2', { text: 'Favorites Marker Settings' });
+
+		// Add a dropdown to select the Unicode character
+		new Setting(containerEl)
+			.setName('Marker Icon')
+			.setDesc(
+				'Choose the visual indicator that will appear next to favorite files.',
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('\\25CF', 'Solid Dot (●)')
+					.addOption('\\2605', 'Solid Star (★)')
+					.addOption('\\2665', 'Heart (♥)')
+					.addOption('\\2714', 'Checkmark (✔)')
+					.setValue(this.plugin.settings.markerIcon)
+					.onChange(async (value) => {
+						this.plugin.settings.markerIcon = value;
+						await this.plugin.saveSettings();
+						this.plugin.updateVisualMarkers(); // Refresh UI instantly on change
+					}),
+			);
 	}
 }

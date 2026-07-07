@@ -1,8 +1,8 @@
 {
 	"id": "favorites-tab",
 	"name": "Favorites Handler",
-	"version": "1.0.1",
-	"minAppVersion": "1.0.1",
+	"version": "1.0.2",
+	"minAppVersion": "1.0.2",
 	"description": "Adds visual accent markers for your favorite notes agnostic to native file explorer.",
 	"author": "Thales Medeiros",
 	"authorUrl": "https://www.untaughrod.com/",
