@@ -1,126 +1,38 @@
-import { config } from 'process';
-import {
-	App,
-	Plugin,
-	PluginSettingTab,
-	Setting,
-	TAbstractFile,
-	TFile,
-	TFolder,
-	ItemView,
-	WorkspaceLeaf,
-	Menu,
-} from 'obsidian';
+import { App, Plugin, TAbstractFile, TFile, Menu } from 'obsidian';
 
-// 1. Define the View Type constant
-const FAVORITES_VIEW_TYPE = 'favorites-pseudo-folder';
-
-// 2. Define the structure for our saved data
+// 1. Define the structure for our saved data
 interface FavoritesSettings {
 	favoritePaths: string[];
 }
+
 const DEFAULT_SETTINGS: FavoritesSettings = {
 	favoritePaths: [],
 };
 
-// 3. Create the Custom View (The "Pseudo-Folder")
-class FavoritesView extends ItemView {
-	plugin: FavoritesPlugin;
-
-	constructor(leaf: WorkspaceLeaf, plugin: FavoritesPlugin) {
-		super(leaf);
-		this.plugin = plugin;
-	}
-
-	getViewType() {
-		return FAVORITES_VIEW_TYPE;
-	}
-
-	getDisplayText() {
-		return 'Favorites';
-	}
-
-	getIcon() {
-		return 'star'; // Uses Obsidian's native star icon
-	}
-
-	// This renders the HTML inside our custom view
-	async onOpen() {
-		const container = this.containerEl.children[1]; // The main content area
-		container.empty();
-
-		container.createEl('h4', {
-			text: 'Favorites',
-			cls: 'favorites-header',
-		});
-
-		const listContainer = container.createDiv({ cls: 'favorites-list' });
-
-		// Iterate through saved paths and render them
-		for (const path of this.plugin.settings.favoritePaths) {
-			const fileOrFolder = this.app.vault.getAbstractFileByPath(path);
-
-			if (fileOrFolder) {
-				const itemEl = listContainer.createDiv({
-					cls: 'favorite-item tree-item-self',
-				});
-
-				// Add an icon depending on if it's a file or folder
-				const icon = fileOrFolder instanceof TFolder ? '📁 ' : '📄 ';
-				itemEl.createSpan({ text: icon + fileOrFolder.name });
-
-				// Click event to open the file/folder
-				itemEl.onClickEvent(() => {
-					if (fileOrFolder instanceof TFile) {
-						this.app.workspace
-							.getLeaf(false)
-							.openFile(fileOrFolder);
-					}
-					// For folders, you could integrate with another plugin or just expand it
-				});
-			}
-		}
-	}
-
-	async onClose() {
-		// Cleanup if necessary
-	}
-}
-
-// 4. The Main Plugin Class
+// 2. The Main Plugin Class
 export default class FavoritesPlugin extends Plugin {
 	settings: FavoritesSettings;
 
 	async onload() {
 		await this.loadSettings();
 
-		// Register our Custom View
-		this.registerView(
-			FAVORITES_VIEW_TYPE,
-			(leaf) => new FavoritesView(leaf, this),
-		);
-
-		// Add a ribbon icon (left sidebar) to quickly open the Favorites view
-		this.addRibbonIcon('star', 'Open Favorites', () => {
-			this.activateView();
-		});
-
-		// Add a "Toggle Favorite" option to the native right-click menu
+		// Hook into the "file-menu" (right-click) only for files
 		this.registerEvent(
 			this.app.workspace.on(
 				'file-menu',
 				(menu: Menu, file: TAbstractFile) => {
+					if (!(file instanceof TFile)) return; // Restrict to files only
+
 					const isFav = this.settings.favoritePaths.includes(
 						file.path,
 					);
-
 					menu.addItem((item) => {
 						item.setTitle(
 							isFav
 								? 'Remove from Favorites'
 								: 'Add to Favorites',
 						)
-							.setIcon(isFav ? 'star-minus' : 'star')
+							.setIcon('star')
 							.onClick(async () => {
 								if (isFav) {
 									this.settings.favoritePaths.remove(
@@ -130,24 +42,24 @@ export default class FavoritesPlugin extends Plugin {
 									this.settings.favoritePaths.push(file.path);
 								}
 								await this.saveSettings();
-								this.updateVisualMarkers(); // Refresh the CSS markers
-								this.refreshView(); // Refresh the pseudo-folder
+								this.refreshExplorerView();
 							});
 					});
 				},
 			),
 		);
 
-		// Apply the visual markers on load
+		// Initial render when Obsidian first loads the layout
 		this.app.workspace.onLayoutReady(() => {
-			this.updateVisualMarkers();
+			this.refreshExplorerView();
 		});
-	}
 
-	onunload() {
-		// Clean up the injected CSS so it doesn't linger if the plugin is disabled
-		const styleEl = document.getElementById('favorites-plugin-styles');
-		if (styleEl) styleEl.remove();
+		// Re-render when the layout changes (keeps the partition from vanishing)
+		this.registerEvent(
+			this.app.workspace.on('layout-change', () => {
+				this.refreshExplorerView();
+			}),
+		);
 	}
 
 	async loadSettings() {
@@ -162,66 +74,69 @@ export default class FavoritesPlugin extends Plugin {
 		await this.saveData(this.settings);
 	}
 
-	// Opens or focuses the custom view in the right sidebar
-	async activateView() {
-		const { workspace } = this.app;
+	// Handles injecting and updating the DOM in the File Explorer
+	refreshExplorerView() {
+		const fileExplorers =
+			this.app.workspace.getLeavesOfType('file-explorer');
+		if (fileExplorers.length === 0) return;
 
-		let leaf: WorkspaceLeaf | null = null;
-		const leaves = workspace.getLeavesOfType(FAVORITES_VIEW_TYPE);
+		const fileExplorer = fileExplorers[0];
+		const containerEl = fileExplorer.view.containerEl;
 
-		if (leaves.length > 0) {
-			leaf = leaves[0];
-		} else {
-			leaf = workspace.getRightLeaf(false);
-			await leaf.setViewState({
-				type: FAVORITES_VIEW_TYPE,
-				active: true,
+		// Find the native container where files are listed
+		const navContainer = containerEl.querySelector('.nav-files-container');
+		if (!navContainer) return;
+
+		// Find or create our custom "Favorites" partition
+		let favContainer = containerEl.querySelector(
+			'.favorites-partition',
+		) as HTMLElement;
+		if (!favContainer) {
+			favContainer = containerEl.createDiv({
+				cls: 'favorites-partition',
 			});
+
+			// Create a title that looks native
+			favContainer.createEl('div', {
+				text: 'Favorites',
+				cls: 'nav-folder-title',
+				attr: {
+					style: 'font-weight: 600; padding: 4px 8px; font-size: 0.85em; color: var(--text-muted); text-transform: uppercase;',
+				},
+			});
+
+			// Prepend it to the top of the file explorer
+			navContainer.prepend(favContainer);
 		}
 
-		workspace.revealLeaf(leaf);
-	}
+		// Find or create the list inside our partition
+		let listEl = favContainer.querySelector(
+			'.favorites-list',
+		) as HTMLElement;
+		if (!listEl) {
+			listEl = favContainer.createDiv({ cls: 'favorites-list' });
+		}
 
-	// Forces the view to re-render when a new favorite is added
-	refreshView() {
-		const leaves = this.app.workspace.getLeavesOfType(FAVORITES_VIEW_TYPE);
-		for (const leaf of leaves) {
-			if (leaf.view instanceof FavoritesView) {
-				leaf.view.onOpen(); // Re-trigger the render
+		// Clear existing items to prevent duplicating the list on refresh
+		listEl.empty();
+
+		// Render the favorited files
+		for (const path of this.settings.favoritePaths) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (file instanceof TFile) {
+				// Mimic the native file styling
+				const item = listEl.createDiv({ cls: 'nav-file tree-item' });
+				const titleEl = item.createDiv({ cls: 'nav-file-title' });
+				titleEl.createSpan({
+					text: file.basename,
+					cls: 'nav-file-title-content',
+				});
+
+				// Open the file when clicked
+				titleEl.onClickEvent(() => {
+					this.app.workspace.getLeaf(false).openFile(file);
+				});
 			}
 		}
-	}
-
-	// INJECTS CSS: This safely adds the accent dot without modifying native DOM nodes
-	updateVisualMarkers() {
-		let styleEl = document.getElementById('favorites-plugin-styles');
-
-		if (!styleEl) {
-			styleEl = document.createElement('style');
-			styleEl.id = 'favorites-plugin-styles';
-			document.head.appendChild(styleEl);
-		}
-
-		// Generate CSS rules for every favorited path
-		const cssRules = this.settings.favoritePaths
-			.map((path) => {
-				// Escape double quotes to prevent problems with CSS injection breaking
-				const escapedPath = path.replace(/"/g, '\\"');
-
-				// \25CF is the Unicode character for a solid circle (●)
-				return `
-                div[data-path="${escapedPath}"] .nav-file-title-content::after, 
-                div[data-path="${escapedPath}"] .nav-folder-title-content::after {
-                    content: " \\25CF"; 
-                    color: var(--interactive-accent); 
-                    font-size: 0.9em;
-                    margin-left: 6px;
-                    vertical-align: middle;
-                }
-            `;
-			})
-			.join('\n');
-
-		styleEl.textContent = cssRules;
 	}
 }
