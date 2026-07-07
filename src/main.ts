@@ -205,7 +205,7 @@ export default class FavoritesPlugin extends Plugin {
 		// Generate CSS rules for every favorited path
 		const cssRules = this.settings.favoritePaths
 			.map((path) => {
-				// Escape double quotes to prevent CSS injection breaking
+				// Escape double quotes to prevent problems with CSS injection breaking
 				const escapedPath = path.replace(/"/g, '\\"');
 
 				// \25CF is the Unicode character for a solid circle (●)
