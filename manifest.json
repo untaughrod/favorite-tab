@@ -1,0 +1,11 @@
+{
+	"id": "favorites-tab",
+	"name": "Favorites Handler",
+	"version": "1.0.0",
+	"minAppVersion": "1.0.0",
+	"description": "Adds visual accent markers for your favorite notes.",
+	"author": "Thales Medeiros",
+	"authorUrl": "https://www.untaughrod.com/",
+	"fundingUrl": "https://ko-fi.com/untaughrod",
+	"isDesktopOnly": false
+}
