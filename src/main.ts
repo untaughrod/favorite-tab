@@ -8,15 +8,17 @@ import {
 	Setting,
 } from 'obsidian';
 
-// 1. Update the settings structure to include the icon choice
+// 1. Update the settings structure to include markerSize
 interface FavoritesSettings {
 	favoritePaths: string[];
 	markerIcon: string;
+	markerSize: string;
 }
 
 const DEFAULT_SETTINGS: FavoritesSettings = {
 	favoritePaths: [],
-	markerIcon: '\\25CF', // Default Unicode for a solid dot (●)
+	markerIcon: '\\25CF', // Solid Dot (●)
+	markerSize: '0.85em', // Default size
 };
 
 // 2. The Main Plugin Class
@@ -26,7 +28,7 @@ export default class FavoritesPlugin extends Plugin {
 	async onload() {
 		await this.loadSettings();
 
-		// Register the settings tab so it shows up in Obsidian's settings menu
+		// Register the settings tab
 		this.addSettingTab(new FavoritesSettingTab(this.app, this));
 
 		// Hook into the right-click menu for files
@@ -105,9 +107,13 @@ export default class FavoritesPlugin extends Plugin {
                 div[data-path="${escapedPath}"] .nav-file-title-content::after {
                     content: "${this.settings.markerIcon}"; 
                     color: var(--interactive-accent); 
-                    font-size: 0.85em;
+                    font-size: ${this.settings.markerSize};
                     margin-left: 6px;
+                    
+                    /* Vertical Centering Fix */
+                    display: inline-block;
                     vertical-align: middle;
+                    transform: translateY(-1px); /* Nudges the icon up slightly */
                 }
             `;
 			})
@@ -132,7 +138,7 @@ class FavoritesSettingTab extends PluginSettingTab {
 
 		containerEl.createEl('h2', { text: 'Favorites Marker Settings' });
 
-		// Add a dropdown to select the Unicode character
+		// Dropdown to select the Unicode character
 		new Setting(containerEl)
 			.setName('Marker Icon')
 			.setDesc(
@@ -144,11 +150,27 @@ class FavoritesSettingTab extends PluginSettingTab {
 					.addOption('\\2605', 'Solid Star (★)')
 					.addOption('\\2665', 'Heart (♥)')
 					.addOption('\\2714', 'Checkmark (✔)')
+					.addOption('\\29BF', 'Checkmark (⦿)')
 					.setValue(this.plugin.settings.markerIcon)
 					.onChange(async (value) => {
 						this.plugin.settings.markerIcon = value;
 						await this.plugin.saveSettings();
-						this.plugin.updateVisualMarkers(); // Refresh UI instantly on change
+						this.plugin.updateVisualMarkers(); // Refresh UI instantly
+					}),
+			);
+
+		// Text field to set the size of the marker
+		new Setting(containerEl)
+			.setName('Marker Size')
+			.setDesc('Set the size of the marker (e.g., 0.85em, 12px, 1rem).')
+			.addText((text) =>
+				text
+					.setPlaceholder('0.85em')
+					.setValue(this.plugin.settings.markerSize)
+					.onChange(async (value) => {
+						this.plugin.settings.markerSize = value;
+						await this.plugin.saveSettings();
+						this.plugin.updateVisualMarkers(); // Refresh UI instantly
 					}),
 			);
 	}
